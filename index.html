@@ -62,7 +62,7 @@ $('go').onclick=async()=>{
   const key=$('t').value.trim(),prompt=$('p').value.trim(),neg=$('n').value.trim();
   if(!key||!prompt){$('frame').textContent=key?'그리고 싶은 것을 적어 주세요':'설정에 API 키를 넣어 주세요';return}
   const [width,height]=$('s').value.split('x').map(Number);
-  const body={prompt:neg?prompt+' ### '+neg:prompt,nsfw:true,censor_nsfw:true,r2:false,
+  const body={prompt:neg?prompt+' ### '+neg:prompt,nsfw:true,censor_nsfw:false,r2:false,
     params:{width,height,steps:25,cfg_scale:7,sampler_name:'k_euler_a',n:1}};
   if($('m').value)body.models=[$('m').value];
   $('go').disabled=true;$('save').hidden=true;$('frame').textContent='요청하는 중…';
