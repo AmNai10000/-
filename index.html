@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>내 그림판</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9edf2;--card:#fff;--ink:#1c2433;--line:#b9c2d0;--go:#3346c9}
+@media(prefers-color-scheme:dark){:root{--bg:#171b24;--card:#222836;--ink:#e8ecf5;--line:#465069;--go:#6576f0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:1.4rem;margin:0 0 12px}
+label{display:block;margin:12px 0 4px}
+textarea,input,select,button{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+button{margin-top:16px;background:var(--go);border-color:var(--go);color:#fff;font-weight:700}
+button:disabled{opacity:.5}
+#frame{margin-top:16px;min-height:200px;border:2px dashed var(--line);border-radius:4px;display:grid;place-items:center;text-align:center;overflow:hidden}
+#frame img{width:100%;display:block}
+#save{display:block;text-align:center;margin-top:8px;color:inherit}
+details{margin-top:20px}
+</style>
+</head>
+<body>
+<h1>내 그림판</h1>
+<div id="frame">설명을 적고 ‘그리기’를 누르세요</div>
+<a id="save" hidden>그림 저장</a>
+<label for="p">그리고 싶은 것 (영어 태그)</label>
+<textarea id="p" rows="3" placeholder="1girl, silver hair, night sky, anime"></textarea>
+<label for="n">빼고 싶은 것</label>
+<textarea id="n" rows="2">lowres, bad anatomy, bad hands, worst quality</textarea>
+<label for="s">모양</label>
+<select id="s"><option value="640x896">세로</option><option value="896x640">가로</option><option value="768x768">정사각형</option></select>
+<label for="m">모델</label>
+<select id="m"><option value="">자동</option></select>
+<button id="go">그리기</button>
+<details open>
+<summary>설정</summary>
+<label for="t">AI Horde API 키 (이 휴대폰 브라우저에만 저장)</label>
+<input id="t" type="password" autocomplete="off">
+</details>
+<script>
+const $=id=>document.getElementById(id);
+const API='https://aihorde.net/api/v2';
+const get=k=>{try{return localStorage.getItem('horde_'+k)}catch(e){return null}};
+for(const k of ['t','p','n','s','m']){
+  const v=get(k);if(v!==null&&k!=='m')$(k).value=v;
+  $(k).addEventListener('change',()=>{try{localStorage.setItem('horde_'+k,$(k).value)}catch(e){}});
+}
+if($('t').value)document.querySelector('details').open=false;
+fetch(API+'/status/models?type=image').then(r=>r.json()).then(list=>{
+  list.sort((a,b)=>b.count-a.count);
+  for(const x of list)$('m').add(new Option(x.name+' ('+x.count+'대)',x.name));
+  const v=get('m');if(v&&list.some(x=>x.name===v))$('m').value=v;
+}).catch(()=>{});
+async function call(path,options){
+  const r=await fetch(API+path,options),d=await r.json();
+  if(!r.ok)throw new Error('AI Horde 오류 '+r.status+': '+d.message);
+  return d;
+}
+$('go').onclick=async()=>{
+  const key=$('t').value.trim(),prompt=$('p').value.trim(),neg=$('n').value.trim();
+  if(!key||!prompt){$('frame').textContent=key?'그리고 싶은 것을 적어 주세요':'설정에 API 키를 넣어 주세요';return}
+  const [width,height]=$('s').value.split('x').map(Number);
+  const body={prompt:neg?prompt+' ### '+neg:prompt,nsfw:false,censor_nsfw:true,r2:false,
+    params:{width,height,steps:25,cfg_scale:7,sampler_name:'k_euler_a',n:1}};
+  if($('m').value)body.models=[$('m').value];
+  $('go').disabled=true;$('save').hidden=true;$('frame').textContent='요청하는 중…';
+  try{
+    const {id}=await call('/generate/async',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const end=Date.now()+600000;
+    for(;;){
+      await new Promise(ok=>setTimeout(ok,4000));
+      const c=await call('/generate/check/'+id);
+      if(c.done)break;
+      if(c.faulted||c.is_possible===false)throw new Error('지금은 이 설정으로 그릴 수 없어요. 모델을 ‘자동’으로 바꿔 보세요.');
+      if(Date.now()>end)throw new Error('10분이 지나도 끝나지 않았어요. 잠시 뒤 다시 해 주세요.');
+      $('frame').textContent=c.processing?'그리는 중…':'대기 '+c.queue_position+'번째, 약 '+c.wait_time+'초';
+    }
+    const g=(await call('/generate/status/'+id)).generations[0];
+    if(!g)throw new Error('그림을 받지 못했어요. 다시 해 주세요.');
+    const img=new Image();img.src='data:image/webp;base64,'+g.img;img.alt=prompt;
+    $('frame').replaceChildren(img);
+    $('save').href=img.src;$('save').download='horde-'+Date.now()+'.webp';$('save').hidden=false;
+  }catch(e){
+    $('frame').textContent=e instanceof TypeError?'연결하지 못했어요. 인터넷을 확인해 주세요.':e.message;
+  }
+  $('go').disabled=false;
+};
+</script>
+</body>
+</html>
